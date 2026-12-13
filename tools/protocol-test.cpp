@@ -510,7 +510,7 @@ struct Run {
     }
 
     bool query(const std::string& text, const std::string& trigger = "keyword", const std::string& raw = {},
-               int limit = 200, const std::string& kw = "dinox")
+               int limit = 200, const std::string& kw = "dino")
     {
         Json params(Json::Object {
             {"queryId", 1},
@@ -637,7 +637,7 @@ static void scenarioManifest(const std::wstring& exe)
         check(found, std::string("设置里没有 ") + key);
     }
 
-    // 命令：关键字 dinox、动作齐、有 ai 描述
+    // 命令：关键字 dino、动作齐、有 ai 描述
     const Json::Array commands = manifest["commands"].toArray();
     check(commands.size() == 1, "命令不是 1 个");
     if (commands.empty())
@@ -646,8 +646,8 @@ static void scenarioManifest(const std::wstring& exe)
     check(command["id"].toString() == "search", "命令 id 不是 search");
     bool hasKeyword = false;
     for (const Json& keyword : command["keyword"].toArray())
-        hasKeyword = hasKeyword || keyword.toString() == "dinox";
-    check(hasKeyword, "关键字里没有 dinox");
+        hasKeyword = hasKeyword || keyword.toString() == "dino";
+    check(hasKeyword, "关键字里没有 dino");
     bool open = false, copy = false, copyref = false, gear = false;
     for (const Json& action : command["actions"].toArray()) {
         const std::string id = action["id"].toString();
@@ -666,7 +666,7 @@ static void scenarioManifest(const std::wstring& exe)
     check(command["cache"]["seconds"].toInt(0) > 0, "没有 cache.seconds");
 }
 
-// 触发词：dinox 关键词 + 两条正则；dinoxxx / dinoxapi 不该触发。
+// 触发词：dino 关键词 + 两条正则（旧写法 dinox 也认）；dinoxxx / dinoxapi 不该触发。
 static void scenarioTriggers(const std::wstring& exe)
 {
     const Json manifest = manifestOf(exe);
@@ -701,16 +701,19 @@ static void scenarioTriggers(const std::wstring& exe)
         }
         return false;
     };
-    check(hits(L"dinox项目管理"), "dinox项目管理 不触发");
-    check(hits(L"dinox 项目管理"), "dinox 项目管理 不触发");
-    check(hits(L"dinox:项目管理"), "dinox:项目管理 不触发");
-    check(hits(L"dinox PM"), "dinox PM 不触发");
+    check(hits(L"dino项目管理"), "dino项目管理 不触发");
+    check(hits(L"dino 项目管理"), "dino 项目管理 不触发");
+    check(hits(L"dino:项目管理"), "dino:项目管理 不触发");
+    check(hits(L"dino PM"), "dino PM 不触发");
+    check(hits(L"dinox项目管理"), "旧写法 dinox项目管理 不触发了");
+    check(hits(L"dinox 项目管理"), "旧写法 dinox 项目管理 不触发了");
     check(!hits(L"dinoxxx"), "dinoxxx 误触发");
     check(!hits(L"dinoxapi"), "dinoxapi 误触发");
     check(!hits(L"dinoxxx项目管理"), "dinoxxx项目管理 误触发");
     check(!hits(L"dinoxapi项目管理"), "dinoxapi项目管理 误触发");
+    check(!hits(L"dino"), "单独 dino 触发了（应该只给提示行）");
     check(!hits(L"dinox"), "单独 dinox 触发了（应该只给提示行）");
-    check(!hits(L"indi dinox"), "indi dinox 误触发");
+    check(!hits(L"indi dino"), "indi dino 误触发");
 }
 
 // 文本处理：trim / compact（多行并一行）/ head（按字符边界截断）/ when（UTC 转本机时间）。
@@ -1270,14 +1273,14 @@ static void scenarioReal(const std::wstring& exe)
         check(!items.empty() && items.front()["data"].isObject(), "结果没有 data");
         check(!items.empty() && itemText(items.front(), "subtitle").size() > 0, "结果没有第二行");
     }
-    if (run.query("dinox项目管理", "regex", "dinox项目管理")) {
+    if (run.query("dino项目管理", "regex", "dino项目管理")) {
         const auto& items = run.items();
-        check(!items.empty() && itemText(items.front(), "id") != "hint", "dinox项目管理 没有结果");
+        check(!items.empty() && itemText(items.front(), "id") != "hint", "dino项目管理 没有结果");
         bool clean = true;
         for (const Json& item : items)
-            if (itemText(item, "title").find("dinox") != std::string::npos)
+            if (itemText(item, "title").find("dino项目管理") != std::string::npos)
                 clean = false;
-        check(clean, "触发词 dinox 还留在关键词里");
+        check(clean, "触发词 dino 还留在关键词里");
     }
     run.close();
 }

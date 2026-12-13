@@ -79,8 +79,8 @@ winshun::Items errorRows(const dx::Error& error)
     return withSetup(std::move(rows));
 }
 
-// The trigger word is not part of the query: `dinox 项目管理`, `dinox项目管理`
-// → "项目管理".
+// The trigger word is not part of the query: `dino 项目管理`, `dino项目管理`
+// → "项目管理". 旧写法 `dinox …` 仍然认（关键字只写 dino，正则吃两种）。
 std::string keywordOf(const winshun::Query& q)
 {
     const std::string text = winshun::trim(q.text);
@@ -88,14 +88,17 @@ std::string keywordOf(const winshun::Query& q)
         return text;
     for (const std::string* body : {&q.raw, &q.text}) {
         std::string value = winshun::trim(*body);
-        if (value.size() < 6)
+        if (value.size() < 5)
             continue;
-        std::string head = value.substr(0, 5);
+        std::string head = value.substr(0, 4);
         for (char& ch : head)
             ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        if (head != "dinox")
+        if (head != "dino")
             continue;
-        std::string rest = value.substr(5);
+        std::size_t at = 4;
+        if (value.size() > 4 && (value[4] == 'x' || value[4] == 'X'))
+            at = 5; // dinox：旧写法，一样剥掉
+        std::string rest = value.substr(at);
         for (;;) {
             if (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t' || rest.front() == ':'))
                 rest.erase(0, 1);
@@ -329,7 +332,7 @@ protected:
         const std::string keyword = keywordOf(q);
         if (keyword.empty())
             return {hint("搜索 Dinox 笔记：先打关键词",
-                         "例如 dinox 项目管理、dinox项目管理（不带空格也行）")};
+                         "例如 dino 项目管理、dino项目管理（不带空格也行）")};
 
         const int limit = limitOf(settings, q.limit);
         dx::Error error;
@@ -589,7 +592,7 @@ private:
             {"children", winshun::Json(winshun::Json::Array {
                  node("text", {{"id", winshun::Json("usage")},
                                {"selectable", winshun::Json(true)},
-                               {"text", winshun::Json("触发词：dinox 项目管理，或者不带空格 dinox项目管理。"
+                               {"text", winshun::Json("触发词：dino 项目管理，或者不带空格 dino项目管理（旧写法 dinox 也认）。"
                                                       "搜索交给本机 dino 命令行（默认 note search；可在下面改成 note semantic 按意思找）。"
                                                       "Enter 在 Dinox 里打开（没装桌面版时导出 Markdown 打开），"
                                                       "Ctrl+Enter 复制全文，Shift+Enter 复制能粘回 Dinox 的笔记链接。")}}),

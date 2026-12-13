@@ -1,6 +1,6 @@
 # Dinox 笔记搜索（tabortao.dinox-search）
 
-在 Win顺 里输入 `dinox 关键词`（或 `dinox关键词`）就搜 Dinox 笔记，Enter 打开那一条。
+在 Win顺 里输入 `dino 关键词`（或 `dino关键词`）就搜 Dinox 笔记，Enter 打开那一条。
 
 - 结果第一行是笔记标题，第二行是 **文件夹 · 标签 · 时间**；右侧预览/details 给正文。
 - **Enter** 打开笔记：`dinoxapp://` 协议已注册就交给 Windows；没注册但装了 Dinox 桌面版，就带着 `dinoxapp://note/details/<笔记 ID>` 启动 `Dinox.exe`，Dinox 会把这条笔记开出来；两者都没有才把笔记导出成本地 Markdown（`%TEMP%\winshun-dinox\<标题>-<ID>.md`）用默认程序打开，并在底栏说一声。

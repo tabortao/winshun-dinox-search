@@ -1,6 +1,6 @@
 # Dinox 笔记搜索 · Win顺 插件
 
-在 Win顺 里输入 `dinox 项目管理`（或 `dinox项目管理`）就搜 Dinox 笔记，Enter 打开那一条。
+在 Win顺 里输入 `dino 项目管理`（或 `dino项目管理`，旧写法 `dinox …` 也认）就搜 Dinox 笔记，Enter 打开那一条。
 
 - **Enter** 打开笔记：`dinoxapp://` 已注册就交给 Windows；没注册则带着这个链接启动 `Dinox.exe`（Dinox 自己会把笔记开出来）；没装桌面版才导出 Markdown 用默认程序打开，并在底栏说一声。
 - **Ctrl+Enter** 复制整篇正文；**Shift+Enter** 复制能粘回 Dinox 的笔记链接。
@@ -15,7 +15,7 @@
 
 1. 装好 dino：`npm i -g @dinoxx/dinox-cli`，再 `dino auth login` 扫码登录（这一步只做一次）。
 2. Win顺 › 设置 › 插件 › 从压缩包安装，选 `tabortao.dinox-search-<版本>.wsplugin`。
-3. 在搜索框里打 `dinox 项目管理`。
+3. 在搜索框里打 `dino 项目管理`。
 
 详细用法、每个设置的含意见 [docs/使用说明.md](docs/使用说明.md)；自己构建看 [docs/开发说明.md](docs/开发说明.md)；发布与打包看 [docs/发布说明.md](docs/发布说明.md)。
 

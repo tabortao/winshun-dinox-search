@@ -8,8 +8,8 @@
   },
   "version": "0.2.0",
   "description": {
-    "zh": "输入 dinox + 关键词搜 Dinox 笔记（走本机 dino 命令行），Enter 在 Dinox 里打开那一条",
-    "en": "Search Dinox notes with dinox + words through the local dino CLI; Enter opens the note in Dinox"
+    "zh": "输入 dino + 关键词搜 Dinox 笔记（走本机 dino 命令行），Enter 在 Dinox 里打开那一条",
+    "en": "Search Dinox notes with dino + words through the local dino CLI; Enter opens the note in Dinox"
   },
   "author": "tabortao",
   "homepage": "https://github.com/tabortao/winshun-dinox-search",
@@ -180,7 +180,7 @@
     {
       "id": "search",
       "keyword": [
-        "dinox"
+        "dino"
       ],
       "title": {
         "zh": "Dinox 笔记",
@@ -197,13 +197,13 @@
       },
       "triggers": [
         {
-          "regex": "^dinox[ 　:：][\\w \\-.:：一-鿿]{0,80}$",
-          "minLength": 7,
+          "regex": "^dinox?[ 　:：][\\w \\-.:：一-鿿]{0,80}$",
+          "minLength": 5,
           "maxLength": 88
         },
         {
-          "regex": "^dinox[一-鿿][\\w \\-.:：一-鿿]{0,80}$",
-          "minLength": 7,
+          "regex": "^dinox?[一-鿿][\\w \\-.:：一-鿿]{0,80}$",
+          "minLength": 5,
           "maxLength": 88
         }
       ],
