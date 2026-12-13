@@ -1,0 +1,184 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LingCore/WinShun-plugins/main/schema/plugin.schema.json",
+  "manifest": 1,
+  "id": "tabortao.dinox-search",
+  "name": {
+    "zh": "Dinox 笔记搜索",
+    "en": "Dinox search"
+  },
+  "version": "0.1.0",
+  "description": {
+    "zh": "输入 dinox + 关键词搜 Dinox 笔记，Enter 在 Dinox 里打开那一条",
+    "en": "Search Dinox notes with dinox + words; Enter opens the note in Dinox"
+  },
+  "author": "tabortao",
+  "homepage": "https://github.com/tabortao/winshun-dinox-search",
+  "license": "MIT",
+  "icon": "icon.png",
+  "minWinShun": "0.25.0",
+  "runtime": {
+    "mode": "resident",
+    "program": "dinox-search.exe",
+    "debounceMs": 150,
+    "timeoutMs": 3000,
+    "idleExitSec": 600,
+    "memoryMB": 256,
+    "sandbox": "normal"
+  },
+  "permissions": [
+    "processes",
+    "ui",
+    {
+      "files:read": [
+        "%APPDATA%\\npm\\*",
+        "%ProgramFiles%\\nodejs\\*"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "cliPath",
+      "type": "text",
+      "title": {
+        "zh": "dino 命令行",
+        "en": "dino command line"
+      },
+      "default": "",
+      "hint": {
+        "zh": "留空自动找 %APPDATA%\\npm 下的 dinox.js 或 dinox.cmd；装在别处就填完整路径",
+        "en": "Empty auto-detects dinox.js / dinox.cmd under %APPDATA%\\npm; set a full path otherwise"
+      }
+    },
+    {
+      "key": "nodePath",
+      "type": "text",
+      "title": {
+        "zh": "node.exe",
+        "en": "node.exe"
+      },
+      "default": "",
+      "hint": {
+        "zh": "留空自动找；dino 是 Node 脚本，用它来跑（%APPDATA%\\npm、Program Files\\nodejs、PATH）",
+        "en": "Empty auto-detects; dino is a Node script and is run with it"
+      }
+    },
+    {
+      "key": "timeoutMs",
+      "type": "number",
+      "title": {
+        "zh": "超时",
+        "en": "Timeout"
+      },
+      "default": 3000,
+      "min": 500,
+      "max": 10000,
+      "step": 500,
+      "unit": {
+        "zh": "ms",
+        "en": "ms"
+      }
+    },
+    {
+      "key": "maxResults",
+      "type": "number",
+      "title": {
+        "zh": "最多显示几条",
+        "en": "Results"
+      },
+      "default": 20,
+      "min": 5,
+      "max": 50,
+      "step": 5,
+      "unit": {
+        "zh": "条",
+        "en": "rows"
+      }
+    },
+    {
+      "key": "offline",
+      "type": "bool",
+      "title": {
+        "zh": "只用本地缓存",
+        "en": "Local cache only"
+      },
+      "default": false,
+      "hint": {
+        "zh": "给 dino 加 --offline：不等同步，读到的是本机缓存（可能不是最新）",
+        "en": "Passes --offline to dino: no waiting for a sync, local cache only"
+      }
+    }
+  ],
+  "commands": [
+    {
+      "id": "search",
+      "keyword": [
+        "dinox"
+      ],
+      "title": {
+        "zh": "Dinox 笔记",
+        "en": "Dinox notes"
+      },
+      "description": {
+        "zh": "搜 Dinox 笔记里的关键词，Enter 在 Dinox 里打开",
+        "en": "Search Dinox notes by keyword; Enter opens the note in Dinox"
+      },
+      "icon": "ph:notebook",
+      "hint": {
+        "zh": "关键词，例如 项目管理",
+        "en": "words, e.g. project"
+      },
+      "triggers": [
+        {
+          "regex": "^dinox[ 　:：][\\w \\-.:：一-鿿]{0,80}$",
+          "minLength": 7,
+          "maxLength": 88
+        },
+        {
+          "regex": "^dinox[一-鿿][\\w \\-.:：一-鿿]{0,80}$",
+          "minLength": 7,
+          "maxLength": 88
+        }
+      ],
+      "cache": {
+        "seconds": 30
+      },
+      "actions": [
+        {
+          "id": "open",
+          "title": {
+            "zh": "打开笔记",
+            "en": "Open note"
+          },
+          "key": "Enter"
+        },
+        {
+          "id": "copy",
+          "title": {
+            "zh": "复制正文",
+            "en": "Copy text"
+          },
+          "key": "Ctrl+Enter"
+        },
+        {
+          "id": "copyref",
+          "title": {
+            "zh": "复制笔记链接",
+            "en": "Copy note link"
+          },
+          "key": "Shift+Enter"
+        },
+        {
+          "id": "settings",
+          "title": {
+            "zh": "设置",
+            "en": "Settings"
+          }
+        }
+      ],
+      "ai": {
+        "description": "Search the user's Dinox notes for keywords. Each item is one note; its title is the note title and its subtitle says the folder, tags and time. Open the note in Dinox with the open action."
+      }
+    }
+  ],
+  "settingsWindow": true
+}

@@ -1,0 +1,61 @@
+# 构建产物
+build/
+out/
+.vs/
+
+# 编译中间件与调试符号
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.res
+*.idb
+*.ipdb
+*.iobj
+*.lastbuildstate
+*.tlog
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+compile_commands.json
+*.ninja
+.ninja_deps
+.ninja_log
+build.ninja
+Makefile
+*.sln
+*.vcxproj
+*.vcxproj.*
+*.vcproj
+
+# 二进制与打包输出：插件发布产物不随源码走
+release/
+tools/bin/
+*.exe
+*.dll
+*.wsplugin
+*.zip
+!LICENSE
+
+# 发布用插件文件夹里的 exe（tabortao.dinox-search\plugin.json 要进版本控制）
+tabortao.dinox-search/dinox-search.exe
+
+# 本机与运行期文件
+WinShun.ini*
+*.bak
+plugins.log*
+*.data/
+*.tmp
+*.log
+test-output/
+tmp/
+
+# 系统与编辑器
+Thumbs.db
+desktop.ini
+.DS_Store
+*.swp
+*~

@@ -1,0 +1,16 @@
+# 变更记录
+
+本文件记录 **Dinox 笔记搜索**（`tabortao.dinox-search`，Win顺 插件）的变更。
+格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-13
+
+### Added
+
+- `dinox 关键词`、`dinox关键词` 触发，搜 Dinox 笔记并在 Win顺 列表里显示标题、文件夹、标签与本地时间。
+- Enter 打开笔记：装了 Dinox 桌面版走 `dinoxapp://note/details/<ID>`，没装则导出 Markdown 用默认程序打开并提示。
+- Ctrl+Enter 复制正文，Shift+Enter 复制可粘回 Dinox 的笔记链接 `[标题](dinoxapp://note/details/<ID>)`。
+- 设置窗口可查看当前生效的 dino / node 路径、打开方式、配置位置，可改路径、超时、条数、只用本地缓存，能测试连接与重置。
+- 空关键词、找不到命令行、超时、dino 报错、输出无法解析、没有结果各有明确提示与下一步建议。
