@@ -32,7 +32,7 @@ namespace {
 const char* ICON = "ph:notebook";
 const char* WARN = "ph:warning";
 const char* GEAR = "ph:gear";
-const char* VERSION = "0.1.0";
+const char* VERSION = "0.2.0";
 const char* APP_LINK = "dinoxapp://note/details/";
 
 std::vector<winshun::Action> actions()
@@ -53,7 +53,7 @@ winshun::Item hint(const std::string& title, const std::string& subtitle = {})
 // A row that takes the user's next step: opening this plugin's settings window.
 winshun::Item setupRow()
 {
-    return winshun::Item("setup", "Dinox 搜索设置", "命令行路径、node、超时、条数、测试连接")
+    return winshun::Item("setup", "Dinox 搜索设置", "命令行路径、搜索方式、范围、超时、条数、测试连接")
         .withIcon(GEAR)
         .withPreview("Enter 打开设置窗口；也可以在任意一行上右键 › 设置")
         .withActions({{"settings", "设置", "Enter"}})
@@ -176,6 +176,20 @@ winshun::Json kvItems(const winshun::Json& settings, const dx::Cli& cli)
     add("怎么跑", modeText(cli), cli.ok() ? "default" : "warn");
     if (cli.mode == dx::Cli::Mode::Script)
         add("node.exe", cli.exe, "default");
+    add("搜索方式", dx::settingText(settings, "mode") == "semantic"
+                        ? std::string("按意思（note semantic，联网）")
+                        : std::string("关键词（note search）"),
+        "default");
+    {
+        const std::string tags = dx::settingText(settings, "tags");
+        const std::string boxes = dx::settingText(settings, "boxes");
+        std::string scope;
+        if (!boxes.empty())
+            scope = "文件夹 " + boxes;
+        if (!tags.empty())
+            scope += std::string(scope.empty() ? "" : "；") + "标签 " + tags;
+        add("搜索范围", scope.empty() ? std::string("不限") : scope, "default");
+    }
     add("打开方式", [&] {
         const std::wstring app = dx::appExe(settings);
         if (dx::appRegistered())
@@ -242,6 +256,11 @@ winshun::Json merged(const winshun::Json& settings, const winshun::Json& values)
     put("cliPath", winshun::Json(textOf(values, "cliPath", dx::settingText(settings, "cliPath"))));
     put("nodePath", winshun::Json(textOf(values, "nodePath", dx::settingText(settings, "nodePath"))));
     put("appPath", winshun::Json(textOf(values, "appPath", dx::settingText(settings, "appPath"))));
+    put("tags", winshun::Json(textOf(values, "tags", dx::settingText(settings, "tags"))));
+    put("boxes", winshun::Json(textOf(values, "boxes", dx::settingText(settings, "boxes"))));
+    put("mode", winshun::Json(textOf(values, "mode", dx::settingText(settings, "mode")) == "semantic"
+                                   ? "semantic"
+                                   : "keyword"));
     const long long timeout =
         std::max(500LL, std::min(10000LL, numberOf(values, "timeoutMs", dx::settingInt(settings, "timeoutMs", 3000))));
     put("timeoutMs", winshun::Json(timeout));
@@ -261,6 +280,9 @@ winshun::Json writable(const winshun::Json& settings)
         {"cliPath", winshun::Json(dx::settingText(settings, "cliPath"))},
         {"nodePath", winshun::Json(dx::settingText(settings, "nodePath"))},
         {"appPath", winshun::Json(dx::settingText(settings, "appPath"))},
+        {"mode", winshun::Json(dx::settingText(settings, "mode") == "semantic" ? "semantic" : "keyword")},
+        {"tags", winshun::Json(dx::settingText(settings, "tags"))},
+        {"boxes", winshun::Json(dx::settingText(settings, "boxes"))},
         {"timeoutMs", winshun::Json(std::max(500, std::min(10000, dx::settingInt(settings, "timeoutMs", 3000))))},
         {"maxResults", winshun::Json(std::max(5, std::min(50, dx::settingInt(settings, "maxResults", 20))))},
         {"offline", winshun::Json(dx::settingBool(settings, "offline", false))},
@@ -273,6 +295,9 @@ winshun::Json valuesOf(const winshun::Json& settings)
         {"cliPath", winshun::Json(dx::settingText(settings, "cliPath"))},
         {"nodePath", winshun::Json(dx::settingText(settings, "nodePath"))},
         {"appPath", winshun::Json(dx::settingText(settings, "appPath"))},
+        {"mode", winshun::Json(dx::settingText(settings, "mode") == "semantic" ? "semantic" : "keyword")},
+        {"tags", winshun::Json(dx::settingText(settings, "tags"))},
+        {"boxes", winshun::Json(dx::settingText(settings, "boxes"))},
         {"timeoutMs", winshun::Json(dx::settingInt(settings, "timeoutMs", 3000))},
         {"maxResults", winshun::Json(dx::settingInt(settings, "maxResults", 20))},
         {"offline", winshun::Json(dx::settingBool(settings, "offline", false))},
@@ -290,6 +315,7 @@ std::string testText(const dx::Test& result)
         return out;
     };
     std::string out = line("dino --version", result.version);
+    out += "\n" + line("dino doctor", result.doctor);
     out += "\n" + line("dino meta stats", result.stats);
     return out;
 }
@@ -371,9 +397,15 @@ protected:
             return {winshun::effect::notify("已打开 Dinox 搜索设置"), winshun::effect::hide()};
         }
 
-        if (verb == "copy")
+        if (verb == "copy") {
+            // Ctrl+Enter: the whole note, not the one-line summary the row shows.
+            std::string full;
+            std::string why;
+            if (!id.empty() && dx::noteText(this->settings(), id, 20000, full, why))
+                body = full;
             return {winshun::effect::copy(body.empty() ? title : body),
                     winshun::effect::notify("已复制 Dinox 正文"), winshun::effect::hide()};
+        }
 
         if (verb == "copyref") {
             // Dinox 的笔记链接写法（App 自己写进 Markdown 的就是它）：
@@ -435,8 +467,23 @@ protected:
             text += (i ? "\n" : "") + head[i];
         if (!text.empty())
             text += "\n\n";
-        const std::string body = data["text"].isString() ? data["text"].toString() : data["title"].toString();
-        text += body;
+        // `dino note preview` has the real first lines; the search summary is
+        // often empty, and the details pane is where the body belongs.
+        std::string preview;
+        std::string extra;
+        std::string why;
+        const std::string id = data["id"].toString();
+        if (!id.empty() && dx::previewNote(this->settings(), id, 14, preview, extra, why)) {
+            text += preview;
+            if (!extra.empty())
+                text += "\n\n" + extra;
+        } else {
+            const std::string body =
+                data["text"].isString() ? data["text"].toString() : data["title"].toString();
+            text += body;
+            if (!why.empty() && !body.empty())
+                text += "\n\n（正文没拿到：" + why + "）";
+        }
         return winshun::Json(winshun::Json::Object {{"text", winshun::trim(text)}});
     }
 
@@ -543,8 +590,9 @@ private:
                  node("text", {{"id", winshun::Json("usage")},
                                {"selectable", winshun::Json(true)},
                                {"text", winshun::Json("触发词：dinox 项目管理，或者不带空格 dinox项目管理。"
-                                                      "Enter 在 Dinox 里打开（没装 Dinox 桌面版时导出 Markdown 打开），"
-                                                      "Ctrl+Enter 复制正文，Shift+Enter 复制能粘回 Dinox 的笔记链接。")}}),
+                                                      "搜索交给本机 dino 命令行（默认 note search；可在下面改成 note semantic 按意思找）。"
+                                                      "Enter 在 Dinox 里打开（没装桌面版时导出 Markdown 打开），"
+                                                      "Ctrl+Enter 复制全文，Shift+Enter 复制能粘回 Dinox 的笔记链接。")}}),
              })},
         }));
         sections.push_back(node("section", {
@@ -581,6 +629,33 @@ private:
                                               ? std::string("没找到 Dinox.exe")
                                               : winshun::utf8(dx::appExe(settings)))},
             {"value", winshun::Json(dx::settingText(settings, "appPath"))},
+        }));
+        fields.push_back(node("choice", {
+            {"id", winshun::Json("mode")},
+            {"label", winshun::Json("搜索方式")},
+            {"description", winshun::Json("关键词：dino note search，查本地索引，快、断网也能用（默认）；"
+                                          "按意思：dino note semantic，记不清关键词时按意思找，要联网")},
+            {"value", winshun::Json(dx::settingText(settings, "mode") == "semantic" ? "semantic" : "keyword")},
+            {"options", winshun::Json(winshun::Json::Array {
+                 winshun::Json(winshun::Json::Object {{"value", winshun::Json("keyword")},
+                                                      {"label", winshun::Json("关键词（默认，本地）")}}),
+                 winshun::Json(winshun::Json::Object {{"value", winshun::Json("semantic")},
+                                                      {"label", winshun::Json("按意思（语义，联网）")}}),
+             })},
+        }));
+        fields.push_back(node("input", {
+            {"id", winshun::Json("boxes")},
+            {"label", winshun::Json("只搜这些文件夹")},
+            {"description", winshun::Json("留空不限；逗号分隔，可以写文件夹名或路径，例如 工作卡片,软件卡片")},
+            {"placeholder", winshun::Json("工作卡片,软件卡片")},
+            {"value", winshun::Json(dx::settingText(settings, "boxes"))},
+        }));
+        fields.push_back(node("input", {
+            {"id", winshun::Json("tags")},
+            {"label", winshun::Json("只搜这些标签")},
+            {"description", winshun::Json("留空不限；逗号分隔，例如 Area/编程,读书卡片")},
+            {"placeholder", winshun::Json("Area/编程")},
+            {"value", winshun::Json(dx::settingText(settings, "tags"))},
         }));
         fields.push_back(node("slider", {
             {"id", winshun::Json("timeoutMs")},
@@ -625,7 +700,8 @@ private:
                                {"text", winshun::Json("还没测过：点下面的「测试连接」")}}),
                  node("text", {{"variant", winshun::Json("caption")},
                                {"tone", winshun::Json("faint")},
-                               {"text", winshun::Json("dino --version 验程序和 node，dino meta stats 验本地库（要 dino daemon 在跑）")}}),
+                               {"text", winshun::Json("dino --version 验程序和 node，dino doctor 验登录 / 同步 / 索引 / 后台服务 / 数据库，"
+                                                      "dino meta stats 验本地库有多少条笔记")}}),
              })},
         }));
 
@@ -651,7 +727,7 @@ private:
             {"subtitle", winshun::Json(std::string("tabortao.dinox-search ") + VERSION)},
             {"icon", winshun::Json(ICON)},
             {"width", winshun::Json(760)},
-            {"height", winshun::Json(660)},
+            {"height", winshun::Json(720)},
             {"body", winshun::Json(winshun::Json::Array {
                  node("column", {{"spacing", winshun::Json(14)},
                                  {"children", winshun::Json(std::move(sections))}}),
@@ -726,6 +802,9 @@ private:
                 {"cliPath", winshun::Json("")},
                 {"nodePath", winshun::Json("")},
                 {"appPath", winshun::Json("")},
+                {"mode", winshun::Json("keyword")},
+                {"tags", winshun::Json("")},
+                {"boxes", winshun::Json("")},
                 {"timeoutMs", winshun::Json(3000)},
                 {"maxResults", winshun::Json(20)},
                 {"offline", winshun::Json(false)},

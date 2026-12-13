@@ -6,10 +6,10 @@
     "zh": "Dinox 笔记搜索",
     "en": "Dinox search"
   },
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": {
-    "zh": "输入 dinox + 关键词搜 Dinox 笔记，Enter 在 Dinox 里打开那一条",
-    "en": "Search Dinox notes with dinox + words; Enter opens the note in Dinox"
+    "zh": "输入 dinox + 关键词搜 Dinox 笔记（走本机 dino 命令行），Enter 在 Dinox 里打开那一条",
+    "en": "Search Dinox notes with dinox + words through the local dino CLI; Enter opens the note in Dinox"
   },
   "author": "tabortao",
   "homepage": "https://github.com/tabortao/winshun-dinox-search",
@@ -73,6 +73,61 @@
       "hint": {
         "zh": "留空自动找卸载登记里的 DisplayIcon、Program Files\\Dinox；Enter 用它打开笔记",
         "en": "Empty auto-detects the app from its uninstall entry and Program Files\\Dinox; Enter uses it to open a note"
+      }
+    },
+    {
+      "key": "mode",
+      "type": "choice",
+      "title": {
+        "zh": "搜索方式",
+        "en": "Search mode"
+      },
+      "default": "keyword",
+      "options": [
+        {
+          "value": "keyword",
+          "title": {
+            "zh": "关键词（默认，本地）",
+            "en": "Keyword (default, local)"
+          }
+        },
+        {
+          "value": "semantic",
+          "title": {
+            "zh": "按意思（语义，联网）",
+            "en": "Semantic (online)"
+          }
+        }
+      ],
+      "hint": {
+        "zh": "关键词走 dino note search，查本地索引，快、断网也能用；按意思走 dino note semantic，记不清关键词时按意思找，要联网",
+        "en": "Keyword runs dino note search on the local index; semantic runs dino note semantic (online)"
+      }
+    },
+    {
+      "key": "boxes",
+      "type": "text",
+      "title": {
+        "zh": "只搜这些文件夹",
+        "en": "Only these folders"
+      },
+      "default": "",
+      "hint": {
+        "zh": "留空不限；逗号分隔，文件夹名或路径都行（dino 的 --boxes），例如 工作卡片,软件卡片",
+        "en": "Empty: all; comma-separated folder names or paths (dino --boxes), e.g. Work,Tech"
+      }
+    },
+    {
+      "key": "tags",
+      "type": "text",
+      "title": {
+        "zh": "只搜这些标签",
+        "en": "Only these tags"
+      },
+      "default": "",
+      "hint": {
+        "zh": "留空不限；逗号分隔（dino 的 --tags），例如 Area/编程,读书卡片",
+        "en": "Empty: all; comma-separated (dino --tags), e.g. Area/Code,Books"
       }
     },
     {

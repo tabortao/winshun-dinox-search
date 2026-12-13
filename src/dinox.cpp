@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cwchar>
 #include <cstring>
@@ -406,23 +407,53 @@ constexpr auto SEARCH_TTL = std::chrono::seconds(20);
 std::string cacheKey(const Json& settings, const std::string& keyword, int limit)
 {
     return commandKey(settings) + "\n" + keyword + "\n" + std::to_string(limit) + "\n"
-        + (settingBool(settings, "offline", false) ? "offline" : "sync");
+        + (settingBool(settings, "offline", false) ? "offline" : "sync") + "\n"
+        + settingText(settings, "mode") + "\n" + settingText(settings, "tags") + "\n"
+        + settingText(settings, "boxes");
+}
+
+// `mode` = semantic: dino matches by meaning (online) instead of by words.
+bool semanticMode(const Json& settings)
+{
+    return settingText(settings, "mode") == "semantic";
+}
+
+// The tags / folders the user limited the search to (docs: --tags / --boxes).
+void appendFilters(const Json& settings, std::vector<std::wstring>& args)
+{
+    const std::string tags = trim(settingText(settings, "tags"));
+    if (!tags.empty()) {
+        args.push_back(L"--tags");
+        args.push_back(winshun::wide(tags));
+    }
+    const std::string boxes = trim(settingText(settings, "boxes"));
+    if (!boxes.empty()) {
+        args.push_back(L"--boxes");
+        args.push_back(winshun::wide(boxes));
+    }
 }
 
 std::optional<Result> runSearch(const Json& settings, const Cli& cli, const std::string& keyword,
                                 int limit, Error& error)
 {
-    const int timeoutMs = std::max(500, std::min(10000, settingInt(settings, "timeoutMs", 3000)));
+    const bool semantic = semanticMode(settings);
+    // 语义搜索要问云端，比查本地慢；给它至少 8 秒，别让默认 3 秒把它掐掉。
+    const int configured = std::max(500, std::min(10000, settingInt(settings, "timeoutMs", 3000)));
+    const int timeoutMs = semantic ? std::max(8000, configured) : configured;
     std::vector<std::wstring> args = prefix(cli);
-    for (const wchar_t* part : {L"note", L"search"})
-        args.push_back(part);
+    args.push_back(L"note");
+    args.push_back(semantic ? L"semantic" : L"search");
     args.push_back(winshun::wide(keyword));
     for (const wchar_t* part : {L"--format", L"json", L"--limit"})
         args.push_back(part);
     args.push_back(std::to_wstring(limit));
     args.push_back(L"--select");
-    args.push_back(L"notes.id,notes.title,notes.summary,notes.tags,notes.created_at,notes.boxes");
-    if (settingBool(settings, "offline", false))
+    args.push_back(semantic
+                       ? L"notes.id,notes.title,notes.score,notes.tags,notes.created_at,notes.boxes"
+                       : L"notes.id,notes.title,notes.summary,notes.tags,notes.created_at,notes.boxes");
+    appendFilters(settings, args);
+    // `note semantic` asks the cloud: --offline would only break it.
+    if (!semantic && settingBool(settings, "offline", false))
         args.push_back(L"--offline");
 
     std::string out, err;
@@ -430,9 +461,10 @@ std::optional<Result> runSearch(const Json& settings, const Cli& cli, const std:
     std::string why;
     const bool finished = runCapture(winshun::wide(cli.exe), args, timeoutMs, out, err, code, why);
     if (!finished && why == "timeout") {
-        error = {Kind::Timeout, "dino 没有在 " + std::to_string(timeoutMs) + " ms 内返回",
+        error = {Kind::Timeout, std::string("dino 没有在 ") + std::to_string(timeoutMs) + " ms 内返回",
                  "搜「" + keyword + "」时超时；可以在插件设置里把超时放宽，或先让 dino sync 跑完",
-                 "dino daemon status 看后台服务是否在跑"};
+                 semantic ? "语义搜索要联网，断网时换回关键词搜索"
+                          : "dino daemon status 看后台服务是否在跑"};
         return std::nullopt;
     }
     if (!finished) {
@@ -479,8 +511,15 @@ std::optional<Result> runSearch(const Json& settings, const Cli& cli, const std:
             row.boxes = arrayJoined(note["boxes"], " / ");
             row.tags = arrayJoined(note["tags"], " ");
             row.created = when(textOf(note["created_at"]));
+            if (semantic) {
+                const double score = note["score"].toNumber(-1);
+                if (score >= 0)
+                    row.score = std::to_string(static_cast<int>(std::lround(score * 100))) + "%";
+            }
 
             std::vector<std::string> parts;
+            if (!row.score.empty())
+                parts.push_back("相关度 " + row.score);
             if (!row.boxes.empty())
                 parts.push_back(row.boxes);
             if (!row.tags.empty())
@@ -701,6 +740,7 @@ Test test(const Json& settings)
     out.cli = locate(settings, true);
     if (!out.cli.ok()) {
         out.version.error = "找不到 dino 命令行";
+        out.doctor.error = "找不到 dino 命令行";
         out.stats.error = "找不到 dino 命令行";
         return out;
     }
@@ -723,6 +763,48 @@ Test test(const Json& settings)
         } else {
             out.version.ok = true;
             out.version.detail = "v" + head(text, 24);
+        }
+    }
+
+    {
+        std::string stdoutText, stderrText, why;
+        DWORD code = 1;
+        std::vector<std::wstring> args = prefix(out.cli);
+        for (const wchar_t* part : {L"doctor", L"--format", L"json", L"--select"})
+            args.push_back(part);
+        args.push_back(L"healthy,auth.status,sync.status,index.status,daemon.status,db.status,issues");
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool finished = runCapture(exe, args, 8000, stdoutText, stderrText, code, why);
+        out.doctor.ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - t0).count();
+        const auto parsed = Json::parse(trim(stdoutText));
+        if (!finished) {
+            out.doctor.error = why == "timeout" ? "8 秒没有返回" : why;
+        } else if (parsed && parsed->isObject() && (*parsed)["ok"].toBool()) {
+            const Json& data = (*parsed)["data"];
+            const bool healthy = data["healthy"].toBool();
+            std::string bad;
+            for (const char* check : {"auth", "sync", "index", "daemon", "db"}) {
+                const std::string status = textOf(data[check]["status"]);
+                if (!status.empty() && status != "ok")
+                    bad += std::string(bad.empty() ? "" : " · ") + check + "=" + status;
+            }
+            out.doctor.ok = healthy;
+            out.doctor.detail = healthy ? "healthy: yes（登录 / 同步 / 索引 / 后台服务 / 数据库）"
+                                        : (bad.empty() ? "healthy: no" : "healthy: no · " + bad);
+            const Json& issues = data["issues"];
+            if (!healthy && issues.isArray() && !issues.toArray().empty()) {
+                const Json& first = issues.toArray().front();
+                const std::string message = textOf(first["message"]);
+                if (!message.empty())
+                    out.doctor.detail += "\n" + head(message, 200);
+            }
+        } else if (parsed && parsed->isObject()) {
+            const std::string detail = errorText(*parsed);
+            out.doctor.error = detail.empty() ? "dino doctor 没成功" : detail;
+        } else {
+            const std::string detail = compact(trim(stderrText.empty() ? stdoutText : stderrText));
+            out.doctor.error = detail.empty() ? "退出码 " + std::to_string(code) : head(detail, 160);
         }
     }
 
@@ -785,6 +867,95 @@ std::optional<Result> search(const Json& settings, const std::string& keyword, i
         store.at = now;
     }
     return result;
+}
+
+bool previewNote(const Json& settings, const std::string& id, int lines,
+                 std::string& text, std::string& extra, std::string& why)
+{
+    const Cli cli = locate(settings);
+    if (!cli.ok()) {
+        why = "找不到 dino 命令行";
+        return false;
+    }
+    const int timeoutMs = std::max(1500, std::min(10000, settingInt(settings, "timeoutMs", 3000)));
+    std::vector<std::wstring> args = prefix(cli);
+    for (const wchar_t* part : {L"note", L"preview"})
+        args.push_back(part);
+    args.push_back(winshun::wide(id));
+    args.push_back(L"--lines");
+    args.push_back(std::to_wstring(std::max(1, std::min(80, lines))));
+    for (const wchar_t* part : {L"--format", L"json"})
+        args.push_back(part);
+
+    std::string out, err;
+    DWORD code = 0;
+    std::string runWhy;
+    const bool finished = runCapture(winshun::wide(cli.exe), args, timeoutMs, out, err, code, runWhy);
+    if (!finished) {
+        why = runWhy == "timeout" ? "预览超时" : runWhy;
+        return false;
+    }
+    const auto parsed = Json::parse(trim(out));
+    if (!parsed || !parsed->isObject() || !(*parsed)["ok"].toBool()) {
+        why = parsed ? errorText(*parsed) : compact(trim(err.empty() ? out : err));
+        if (why.empty())
+            why = "退出码 " + std::to_string(code);
+        return false;
+    }
+    const Json& note = (*parsed)["data"]["note"];
+    text = textOf(note["preview"]);
+    if (trim(text).empty()) {
+        why = "这条笔记没有正文";
+        return false;
+    }
+    if (note["truncated"].toBool()) {
+        extra = "（共 " + std::to_string(note["total_lines"].toInt(0)) + " 行，Ctrl+Enter 复制全文）";
+    }
+    return true;
+}
+
+bool noteText(const Json& settings, const std::string& id, std::size_t maxChars,
+              std::string& text, std::string& why)
+{
+    const Cli cli = locate(settings);
+    if (!cli.ok()) {
+        why = "找不到 dino 命令行";
+        return false;
+    }
+    const int timeoutMs = std::max(1500, std::min(10000, settingInt(settings, "timeoutMs", 3000)));
+    std::vector<std::wstring> args = prefix(cli);
+    for (const wchar_t* part : {L"note", L"detail"})
+        args.push_back(part);
+    args.push_back(winshun::wide(id));
+    for (const wchar_t* part : {L"--content", L"text", L"--max-chars"})
+        args.push_back(part);
+    args.push_back(std::to_wstring(std::max<std::size_t>(200, maxChars)));
+    for (const wchar_t* part : {L"--format", L"json"})
+        args.push_back(part);
+
+    std::string out, err;
+    DWORD code = 0;
+    std::string runWhy;
+    const bool finished = runCapture(winshun::wide(cli.exe), args, timeoutMs, out, err, code, runWhy);
+    if (!finished) {
+        why = runWhy == "timeout" ? "读正文超时" : runWhy;
+        return false;
+    }
+    const auto parsed = Json::parse(trim(out));
+    if (!parsed || !parsed->isObject() || !(*parsed)["ok"].toBool()) {
+        why = parsed ? errorText(*parsed) : compact(trim(err.empty() ? out : err));
+        if (why.empty())
+            why = "退出码 " + std::to_string(code);
+        return false;
+    }
+    const Json& notes = (*parsed)["data"]["notes"];
+    text = notes.isArray() && !notes.toArray().empty() ? textOf(notes.toArray().front()["content_text"])
+                                                       : std::string();
+    if (trim(text).empty()) {
+        why = "这条笔记没有正文";
+        return false;
+    }
+    return true;
 }
 
 bool exportNote(const Json& settings, const std::string& id, const std::string& folder,

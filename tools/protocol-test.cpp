@@ -298,6 +298,9 @@ Json settings(std::initializer_list<std::pair<std::string, Json>> overrides = {}
         {"cliPath", ""},
         {"nodePath", ""},
         {"appPath", ""},
+        {"mode", "keyword"},
+        {"tags", ""},
+        {"boxes", ""},
         {"timeoutMs", 3000},
         {"maxResults", 20},
         {"offline", false},
@@ -352,6 +355,9 @@ struct Fake {
     std::wstring fail;
     std::wstring junk;
     std::wstring slow;
+    std::wstring sem;
+    std::wstring args;
+    std::wstring argsLog;
     std::wstring exported;
 };
 
@@ -369,6 +375,9 @@ const Fake& fake()
     value.fail = dir + L"\\dino-fail.cmd";
     value.junk = dir + L"\\dino-junk.cmd";
     value.slow = dir + L"\\dino-slow.cmd";
+    value.sem = dir + L"\\dino-sem.cmd";
+    value.args = dir + L"\\dino-args.cmd";
+    value.argsLog = dir + L"\\dino-args.txt";
     value.exported = dir + L"\\exported-note.md";
 
     writeFile(value.exported, "# exported\n");
@@ -390,6 +399,25 @@ const Fake& fake()
     const std::string stats =
         "{\"ok\":true,\"data\":{\"stale\":false,\"stats\":{\"notes_count\":792,\"tags_count\":120,"
         "\"boxes_count\":13}}}";
+    const std::string semantic =
+        "{\"ok\":true,\"data\":{\"meta\":{\"query\":\"x\",\"mode\":\"hybrid\",\"returned_count\":2,"
+        "\"total_count\":2,\"stale\":false},\"notes\":["
+        "{\"id\":\"note-9\",\"title\":\"Meaning match\",\"score\":0.42,\"tags\":[\"work\"],"
+        "\"created_at\":\"2026-07-14 05:19:33.919Z\",\"boxes\":[\"Projects\"]},"
+        "{\"id\":\"note-8\",\"title\":\"Second meaning\",\"score\":0.11,\"tags\":[],"
+        "\"created_at\":\"\",\"boxes\":[]}]}}";
+    const std::string preview =
+        "{\"ok\":true,\"data\":{\"stale\":false,\"note\":{\"id\":\"note-1\","
+        "\"requested_lines\":14,\"total_lines\":40,\"returned_lines\":14,\"truncated\":true,"
+        "\"preview\":\"First note body line one\\nsecond preview line\","
+        "\"updated_at\":\"2026-07-14 05:19:33.919Z\"}}}";
+    const std::string detail =
+        "{\"ok\":true,\"data\":{\"stale\":false,\"count\":1,\"notes\":["
+        "{\"id\":\"note-1\",\"content_text\":\"FULL TEXT LINE ONE\\nfull line two\"}]}}";
+    const std::string doctor =
+        "{\"ok\":true,\"data\":{\"healthy\":true,\"auth\":{\"status\":\"ok\"},"
+        "\"sync\":{\"status\":\"ok\"},\"index\":{\"status\":\"ok\"},"
+        "\"daemon\":{\"status\":\"ok\"},\"db\":{\"status\":\"ok\"},\"issues\":[]}}";
     const std::string exported = "{\"ok\":true,\"data\":{\"format\":\"markdown\",\"count\":1,\"notes\":[],"
         "\"files\":[{\"id\":\"note-1\",\"path\":\"" + escapeJson(winshun::utf8(value.exported))
         + "\",\"format\":\"markdown\"}]}}";
@@ -399,6 +427,10 @@ const Fake& fake()
                "if \"%~1\"==\"--version\" goto version\r\n"
                "if \"%~2\"==\"stats\" goto stats\r\n"
                "if \"%~2\"==\"export\" goto export\r\n"
+               "if \"%~1\"==\"doctor\" goto doctor\r\n"
+               "if \"%~2\"==\"semantic\" goto semantic\r\n"
+               "if \"%~2\"==\"preview\" goto preview\r\n"
+               "if \"%~2\"==\"detail\" goto detail\r\n"
                "if \"%~1\"==\"note\" goto search\r\n"
                "exit /b 1\r\n"
                ":version\r\n"
@@ -406,6 +438,18 @@ const Fake& fake()
                "exit /b 0\r\n"
                ":stats\r\n"
                "echo " + stats + "\r\n"
+               "exit /b 0\r\n"
+               ":doctor\r\n"
+               "echo " + doctor + "\r\n"
+               "exit /b 0\r\n"
+               ":semantic\r\n"
+               "echo " + semantic + "\r\n"
+               "exit /b 0\r\n"
+               ":preview\r\n"
+               "echo " + preview + "\r\n"
+               "exit /b 0\r\n"
+               ":detail\r\n"
+               "echo " + detail + "\r\n"
                "exit /b 0\r\n"
                ":export\r\n"
                "echo " + exported + "\r\n"
@@ -416,6 +460,11 @@ const Fake& fake()
     };
     writeFile(value.ok, batch(searchOk));
     writeFile(value.empty, batch(searchEmpty));
+    writeFile(value.args, "@echo off\r\n"
+                          "echo %* > \"" + winshun::utf8(value.argsLog) + "\"\r\n"
+                          "echo " + searchOk + "\r\n"
+                          "exit /b 0\r\n");
+    writeFile(value.sem, batch(searchOk));
     writeFile(value.fail, "@echo off\r\n"
                           "if \"%~1\"==\"--version\" (\r\n"
                           "  echo 3.5.2\r\n"
@@ -571,10 +620,11 @@ static void scenarioManifest(const std::wstring& exe)
     check(ui, "权限里没有 ui（设置窗口要它）");
     check(fileReads, "权限里没有 files:read（要读 %APPDATA%\\npm 找 dino）");
 
-    // 设置项：五个，类型都得是宿主能写回的
+    // 设置项：九个，类型都得是宿主能写回的
     const Json::Array declared = manifest["settings"].toArray();
-    check(declared.size() == 6, "设置项不是 6 个");
-    const char* wanted[] = {"cliPath", "nodePath", "appPath", "timeoutMs", "maxResults", "offline"};
+    check(declared.size() == 9, "设置项不是 9 个");
+    const char* wanted[] = {"cliPath", "nodePath", "appPath", "mode", "tags", "boxes", "timeoutMs",
+                            "maxResults", "offline"};
     for (const char* key : wanted) {
         bool found = false;
         for (const Json& setting : declared) {
@@ -882,8 +932,8 @@ static void scenarioActions(const std::wstring& exe)
             bool copied = false;
             for (const Json& effect : effects)
                 copied = copied || (effect["type"].toString() == "copy"
-                                    && effect["text"].toString() == "First note body line one");
-            check(copied, "copy 没有复制正文");
+                                    && effect["text"].toString().find("FULL TEXT LINE ONE") != std::string::npos);
+            check(copied, "copy 没有复制 note detail 的全文");
         } else {
             check(false, "copy 没有回答");
         }
@@ -962,11 +1012,54 @@ static void scenarioDetails(const std::wstring& exe)
         const std::string text = (*answer)["text"].toString();
         check(text.find("文件夹：Projects") != std::string::npos, "details 没有文件夹");
         check(text.find("笔记 ID：note-1") != std::string::npos, "details 没有笔记 ID");
-        check(text.find("First note body") != std::string::npos, "details 没有正文");
+        check(text.find("second preview line") != std::string::npos, "details 没有 note preview 的正文");
+        check(text.find("共 40 行") != std::string::npos, "details 没说还有多少行");
     } else {
         check(false, "details 没有回答");
     }
     run.close();
+}
+
+// `mode` = semantic: dino 按意思找（note semantic），行里带相关度。
+static void scenarioSemantic(const std::wstring& exe)
+{
+    Run run;
+    if (!run.up(exe, settings({{"cliPath", wideToUtf8(fake().sem)}, {"mode", "semantic"}})))
+        return;
+    if (run.query("how to manage a project")) {
+        check(run.items().size() >= 3, "语义搜索结果太少");
+        if (!run.items().empty()) {
+            const Json& front = run.items().front();
+            check(itemText(front, "id") == "note-9", "语义搜索第一条不是 note-9");
+            const std::string subtitle = itemText(front, "subtitle");
+            check(subtitle.find("相关度 42%") != std::string::npos, "语义结果没有相关度");
+            check(subtitle.find("Projects") != std::string::npos, "语义结果没有文件夹");
+        }
+    }
+    run.close();
+}
+
+// --tags / --boxes：窗口里填的筛选条件要原样进 dino 的参数。
+static void scenarioFilters(const std::wstring& exe)
+{
+    ::DeleteFileW(fake().argsLog.c_str());
+    Run run;
+    if (!run.up(exe, settings({{"cliPath", wideToUtf8(fake().args)},
+                               {"tags", "work"},
+                               {"boxes", "Projects"}})))
+        return;
+    if (run.query("project"))
+        check(!run.items().empty(), "带筛选的搜索没有结果");
+    run.close();
+
+    std::ifstream in(fake().argsLog);
+    std::string argv((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    check(argv.find("note search") != std::string::npos, "没有调用 note search");
+    check(argv.find("--tags work") != std::string::npos, "没有把 --tags 传给 dino");
+    check(argv.find("--boxes Projects") != std::string::npos, "没有把 --boxes 传给 dino");
+    check(argv.find("--select notes.id,notes.title,notes.summary") != std::string::npos,
+          "关键词搜索没有用 --select 收窄字段");
+    std::printf("      argv：%s\n", argv.c_str());
 }
 
 // Enter 打开：本机没注册 dinoxapp:// 时，插件带着笔记链接启动 Dinox.exe——这正是
@@ -1040,7 +1133,8 @@ static void scenarioSettingsWindow(const std::wstring& exe)
     const std::string title = spec["title"].toString();
     check(title.find("设置") != std::string::npos, "窗口标题不像设置页");
     const std::string body = spec["body"].dump();
-    for (const char* id : {"cliPath", "nodePath", "appPath", "timeoutMs", "maxResults", "offline", "effective", "testout"})
+    for (const char* id : {"cliPath", "nodePath", "appPath", "mode", "tags", "boxes", "timeoutMs",
+                           "maxResults", "offline", "effective", "testout"})
         check(body.find(std::string("\"") + id + "\"") != std::string::npos,
               std::string("窗口里没有控件 ") + id);
     const std::string footer = spec["footer"].dump();
@@ -1070,6 +1164,9 @@ static void scenarioSave(const std::wstring& exe)
     }
     Json values(Json::Object {{"cliPath", "C:\\tools\\dinox.js"},
                               {"nodePath", "C:\\node\\node.exe"},
+                              {"mode", "semantic"},
+                              {"tags", "work"},
+                              {"boxes", "Projects"},
                               {"timeoutMs", 4500},
                               {"maxResults", 33},
                               {"offline", true}});
@@ -1078,12 +1175,16 @@ static void scenarioSave(const std::wstring& exe)
     Json params;
     if (run.host.waitNotification("winshun/settings/update", params, 8000)) {
         const Json& sent = params["settings"];
+        std::printf("      sent：%s\n", sent.dump().c_str());
         check(sent["cliPath"].toString() == "C:\\tools\\dinox.js", "保存没有把 cliPath 送回去");
         check(sent["nodePath"].toString() == "C:\\node\\node.exe", "保存没有把 nodePath 送回去");
         check(sent["timeoutMs"].toInt(0) == 4500, "保存没有把 timeoutMs 送回去");
         check(sent["timeoutMs"].isNumber(), "timeoutMs 不是数字，宿主会忽略它");
         check(sent["maxResults"].toInt(0) == 33, "保存没有把 maxResults 送回去");
         check(sent["offline"].toBool() == true, "保存没有把 offline 送回去");
+        check(sent["mode"].toString() == "semantic", "保存没有把 mode 送回去");
+        check(sent["tags"].toString() == "work", "保存没有把 tags 送回去");
+        check(sent["boxes"].toString() == "Projects", "保存没有把 boxes 送回去");
         std::printf("      settings/update：timeoutMs=%d maxResults=%d offline=%s\n",
                     static_cast<int>(sent["timeoutMs"].toInt(0)), static_cast<int>(sent["maxResults"].toInt(0)),
                     sent["offline"].toBool() ? "true" : "false");
@@ -1093,7 +1194,7 @@ static void scenarioSave(const std::wstring& exe)
     run.close();
 }
 
-// 重置为自动：五个设置回到默认值。
+// 重置为自动：每一个设置回到默认值。
 static void scenarioReset(const std::wstring& exe)
 {
     Run run;
@@ -1111,11 +1212,15 @@ static void scenarioReset(const std::wstring& exe)
     Json params;
     if (run.host.waitNotification("winshun/settings/update", params, 8000)) {
         const Json& sent = params["settings"];
+        std::printf("      sent：%s\n", sent.dump().c_str());
         check(sent["cliPath"].toString().empty(), "重置后 cliPath 不是空");
         check(sent["nodePath"].toString().empty(), "重置后 nodePath 不是空");
         check(sent["timeoutMs"].toInt(0) == 3000, "重置后 timeoutMs 不是 3000");
         check(sent["maxResults"].toInt(0) == 20, "重置后 maxResults 不是 20");
         check(sent["offline"].toBool() == false, "重置后 offline 不是 false");
+        check(sent["mode"].toString() == "keyword", "重置后 mode 不是 keyword");
+        check(sent["tags"].toString().empty() && sent["boxes"].toString().empty(),
+              "重置后 tags / boxes 不是空");
     } else {
         check(false, "重置没有发 winshun/settings/update");
     }
@@ -1140,6 +1245,8 @@ static void scenarioTest(const std::wstring& exe)
     if (run.host.waitTool("ui_update", patch, 20000)) {
         const std::string text = patch.dump();
         check(text.find("dino --version") != std::string::npos, "测试结果里没有 version 那行");
+        check(text.find("dino doctor") != std::string::npos, "测试结果里没有 doctor 那行");
+        check(text.find("healthy") != std::string::npos, "doctor 那行没说体检结论");
         check(text.find("dino meta stats") != std::string::npos, "测试结果里没有 stats 那行");
         check(text.find("3.5.2") != std::string::npos, "version 那行没有版本号");
         check(text.find("792") != std::string::npos, "stats 那行没有笔记数");
@@ -1221,6 +1328,8 @@ int main(int argc, char** argv)
     run("missing", scenarioMissing, exe);
     run("timeout", scenarioTimeout, exe);
     run("actions", scenarioActions, exe);
+    run("filters", scenarioFilters, exe);
+    run("semantic", scenarioSemantic, exe);
     run("open-app", scenarioOpenApp, exe);
     run("details", scenarioDetails, exe);
     run("settings-window", scenarioSettingsWindow, exe);

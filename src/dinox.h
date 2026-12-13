@@ -5,9 +5,10 @@
 // code page trouble with Chinese keywords. A standalone `dinox.exe` or the
 // `.cmd` shim still work if the user points the cliPath setting at one.
 //
-// Everything here is read-only: `note search`, `note detail`, `note export`,
-// `meta stats`, `--version`. Nothing writes to the user's knowledge base, and
-// no environment variable is read or set for the plugin's own settings.
+// Everything here is read-only: `note search`, `note semantic`, `note preview`,
+// `note detail`, `note export`, `meta stats`, `doctor`, `--version`. Nothing
+// writes to the user's knowledge base, and no environment variable is read or
+// set for the plugin's own settings.
 #pragma once
 
 #ifndef NOMINMAX
@@ -50,6 +51,7 @@ struct Row {
     std::string boxes;
     std::string tags;
     std::string created; // 2026-07-14 13:19 (local time)
+    std::string score;   // semantic search only: "19%"
 };
 
 struct Result {
@@ -93,6 +95,7 @@ struct Probe {
 struct Test {
     Cli cli;
     Probe version; // dino --version
+    Probe doctor;  // dino doctor --format json (auth / sync / index / daemon / db)
     Probe stats;   // dino meta stats (reads the local database)
 };
 
@@ -103,6 +106,14 @@ Test test(const winshun::Json& settings);
 // Rows for `keyword`; nullopt with `error` filled when nothing could be had.
 std::optional<Result> search(const winshun::Json& settings, const std::string& keyword, int limit,
                              Error& error);
+
+// The first `lines` lines of a note (`note preview`), for the details pane.
+bool previewNote(const winshun::Json& settings, const std::string& id, int lines,
+                 std::string& text, std::string& extra, std::string& why);
+
+// The note's full plain text (`note detail --content text`), for Ctrl+Enter.
+bool noteText(const winshun::Json& settings, const std::string& id, std::size_t maxChars,
+              std::string& text, std::string& why);
 
 // Exports one note as Markdown into `folder` and returns the file written.
 bool exportNote(const winshun::Json& settings, const std::string& id, const std::string& folder,

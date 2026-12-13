@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- 设置里可选搜索方式：关键词（默认，`dino note search` 查本地索引）或按意思（`dino note semantic`，联网）。
+- 「只搜这些文件夹」「只搜这些标签」两项筛选，对应 dino 的 `--boxes` / `--tags`。
+- details 用 `dino note preview` 取正文前 14 行，比搜索摘要完整，并提示还有多少行、可以 Ctrl+Enter 复制全文。
+- Ctrl+Enter 复制整篇正文（`dino note detail --content text`，最多 2 万字），拿不到才退回摘要。
+- 「测试连接」增加 `dino doctor`，逐项显示登录、同步、索引、后台服务、数据库的状态。
+
+### Changed
+
+- 语义搜索至少给 8 秒超时，不会被默认的 3 秒掐掉（实测它要联网，0.8–5 秒）。
+- 设置窗口加高到 720，容纳新增的三项；「当前生效」里显示搜索方式与搜索范围。
+
+### Fixed
+
+- `note search` 不支持 `--type`（3.5.2 实跑报 unknown option），没有照文档加这个会必然报错的开关。
+
 ## [0.1.1] - 2026-12-13
 
 ### Changed
