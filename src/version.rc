@@ -4,7 +4,7 @@
 // Chinese on a non-UTF-8 build machine.
 #include <windows.h>
 
-#define PLUGIN_VERSION "0.1.0"
+#define PLUGIN_VERSION "0.1.1"
 
 1 VERSIONINFO
 FILEVERSION     0,1,1,0
