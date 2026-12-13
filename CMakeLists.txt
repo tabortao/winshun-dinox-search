@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(tabortao_dinox_search VERSION 0.1.0 LANGUAGES CXX RC)
+project(tabortao_dinox_search VERSION 0.1.1 LANGUAGES CXX RC)
 
 set(PROJECT_AUTHOR "tabortao")
 set(PROJECT_HOMEPAGE "https://github.com/tabortao/winshun-dinox-search")
@@ -41,6 +41,10 @@ target_link_libraries(dinox-search PRIVATE dinox_core)
 # protocol-test drives the exe over the same pipes Win顺 uses.
 add_executable(protocol-test tools/protocol-test.cpp)
 target_link_libraries(protocol-test PRIVATE dinox_core)
+
+# stub-app stands in for Dinox.exe in the tests: it writes the note URL it was
+# started with next to itself, so "Enter opens the app" can be checked offline.
+add_executable(stub-app tools/stub-app.cpp)
 
 # Build lands both in bin/ and, for the plugin, next to its plugin.json.
 add_custom_command(TARGET dinox-search POST_BUILD

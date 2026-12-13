@@ -176,9 +176,14 @@ winshun::Json kvItems(const winshun::Json& settings, const dx::Cli& cli)
     add("怎么跑", modeText(cli), cli.ok() ? "default" : "warn");
     if (cli.mode == dx::Cli::Mode::Script)
         add("node.exe", cli.exe, "default");
-    add("打开方式", dx::appRegistered() ? "Dinox 桌面版（dinoxapp:// 已注册）"
-                                        : "没装 Dinox 桌面版：打开时导出 Markdown",
-        dx::appRegistered() ? "ok" : "muted");
+    add("打开方式", [&] {
+        const std::wstring app = dx::appExe(settings);
+        if (dx::appRegistered())
+            return std::string("dinoxapp:// 已注册，Windows 直接交给 Dinox");
+        if (!app.empty())
+            return "启动 " + winshun::utf8(app);
+        return std::string("没找到 Dinox 桌面版：打开时导出 Markdown");
+    }(), (dx::appRegistered() || !dx::appExe(settings).empty()) ? "ok" : "muted");
     add("超时", std::to_string(std::max(500, std::min(10000, dx::settingInt(settings, "timeoutMs", 3000))))
                     + " ms",
         "default");
@@ -236,6 +241,7 @@ winshun::Json merged(const winshun::Json& settings, const winshun::Json& values)
     auto put = [&out](const char* key, winshun::Json value) { out.set(key, std::move(value)); };
     put("cliPath", winshun::Json(textOf(values, "cliPath", dx::settingText(settings, "cliPath"))));
     put("nodePath", winshun::Json(textOf(values, "nodePath", dx::settingText(settings, "nodePath"))));
+    put("appPath", winshun::Json(textOf(values, "appPath", dx::settingText(settings, "appPath"))));
     const long long timeout =
         std::max(500LL, std::min(10000LL, numberOf(values, "timeoutMs", dx::settingInt(settings, "timeoutMs", 3000))));
     put("timeoutMs", winshun::Json(timeout));
@@ -254,6 +260,7 @@ winshun::Json writable(const winshun::Json& settings)
     return winshun::Json(winshun::Json::Object {
         {"cliPath", winshun::Json(dx::settingText(settings, "cliPath"))},
         {"nodePath", winshun::Json(dx::settingText(settings, "nodePath"))},
+        {"appPath", winshun::Json(dx::settingText(settings, "appPath"))},
         {"timeoutMs", winshun::Json(std::max(500, std::min(10000, dx::settingInt(settings, "timeoutMs", 3000))))},
         {"maxResults", winshun::Json(std::max(5, std::min(50, dx::settingInt(settings, "maxResults", 20))))},
         {"offline", winshun::Json(dx::settingBool(settings, "offline", false))},
@@ -265,6 +272,7 @@ winshun::Json valuesOf(const winshun::Json& settings)
     return winshun::Json(winshun::Json::Object {
         {"cliPath", winshun::Json(dx::settingText(settings, "cliPath"))},
         {"nodePath", winshun::Json(dx::settingText(settings, "nodePath"))},
+        {"appPath", winshun::Json(dx::settingText(settings, "appPath"))},
         {"timeoutMs", winshun::Json(dx::settingInt(settings, "timeoutMs", 3000))},
         {"maxResults", winshun::Json(dx::settingInt(settings, "maxResults", 20))},
         {"offline", winshun::Json(dx::settingBool(settings, "offline", false))},
@@ -386,21 +394,27 @@ protected:
         if (id.empty())
             return {winshun::effect::notify("这一行没有笔记 ID，打不开"), winshun::effect::hide()};
 
-        // The Dinox desktop app registers dinoxapp://note/details/<id>; check the
-        // registry first, because ShellExecute on an unregistered scheme only
-        // shows a Windows error.
+        // Dinox answers dinoxapp://note/details/<id> two ways: through the
+        // registered protocol (ShellExecute — but on an unregistered scheme that
+        // only shows a Windows error), or by being started with the URL as its
+        // argument, which is what the registration would run anyway. Dinox 6
+        // does not always register the scheme, so both are tried.
         if (dx::appRegistered())
             return {winshun::effect::openUrl(std::string(APP_LINK) + id), winshun::effect::hide()};
+
+        const std::wstring app = dx::appExe(this->settings());
+        std::string why;
+        if (!app.empty() && dx::launchApp(app, std::string(APP_LINK) + id, why))
+            return {winshun::effect::notify("已在 Dinox 里打开这条笔记"), winshun::effect::hide()};
 
         // No Dinox desktop app here: export the note and open that Markdown, so
         // Enter still shows the note instead of failing silently.
         std::string path;
-        std::string why;
         if (dx::exportNote(this->settings(), id, dx::tempFolder(), path, why))
             return {winshun::effect::openPath(path),
-                    winshun::effect::notify("本机没装 Dinox 桌面版，已导出这条笔记的 Markdown 并打开"),
+                    winshun::effect::notify("没找到 Dinox 桌面版，已导出这条笔记的 Markdown 并打开"),
                     winshun::effect::hide()};
-        return {winshun::effect::notify("本机没装 Dinox 桌面版，笔记导出也失败了：" + why),
+        return {winshun::effect::notify("没找到 Dinox 桌面版，笔记导出也失败了：" + why),
                 winshun::effect::hide()};
     }
 
@@ -558,6 +572,16 @@ private:
             {"placeholder", winshun::Json(cli.mode == dx::Cli::Mode::Script ? cli.exe : std::string("node.exe"))},
             {"value", winshun::Json(dx::settingText(settings, "nodePath"))},
         }));
+        fields.push_back(node("input", {
+            {"id", winshun::Json("appPath")},
+            {"label", winshun::Json("Dinox.exe")},
+            {"description", winshun::Json("留空自动找（卸载登记里的 DisplayIcon、Program Files\\Dinox）；"
+                                          "Enter 用它打开笔记：先看 dinoxapp:// 协议是否注册，再直接带链接启动它")},
+            {"placeholder", winshun::Json(dx::appExe(settings).empty()
+                                              ? std::string("没找到 Dinox.exe")
+                                              : winshun::utf8(dx::appExe(settings)))},
+            {"value", winshun::Json(dx::settingText(settings, "appPath"))},
+        }));
         fields.push_back(node("slider", {
             {"id", winshun::Json("timeoutMs")},
             {"label", winshun::Json("超时")},
@@ -701,6 +725,7 @@ private:
             m_uiValues = winshun::Json(winshun::Json::Object {
                 {"cliPath", winshun::Json("")},
                 {"nodePath", winshun::Json("")},
+                {"appPath", winshun::Json("")},
                 {"timeoutMs", winshun::Json(3000)},
                 {"maxResults", winshun::Json(20)},
                 {"offline", winshun::Json(false)},

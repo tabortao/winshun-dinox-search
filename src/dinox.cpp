@@ -866,4 +866,131 @@ bool appRegistered()
     return false;
 }
 
+namespace {
+
+// DisplayIcon is `C:\path\Dinox.exe,0` or `"C:\path\Dinox.exe",0`; a folder name
+// can contain a comma, so only a trailing `,<digits>` is dropped.
+std::wstring iconPath(const std::wstring& raw)
+{
+    std::wstring text = raw;
+    while (!text.empty() && (text.front() == L' ' || text.front() == L'\t'))
+        text.erase(text.begin());
+    if (!text.empty() && text.front() == L'"') {
+        const std::size_t close = text.find(L'"', 1);
+        text = close == std::wstring::npos ? std::wstring() : text.substr(1, close - 1);
+    } else {
+        const std::size_t comma = text.rfind(L',');
+        if (comma != std::wstring::npos && comma + 1 < text.size()) {
+            bool digits = true;
+            for (std::size_t i = comma + 1; i < text.size() && digits; ++i)
+                digits = text[i] >= L'0' && text[i] <= L'9';
+            if (digits)
+                text.erase(comma);
+        }
+    }
+    return text;
+}
+
+// The Dinox uninstall entry names the exe in DisplayIcon even when
+// InstallLocation is empty (the NSIS installer here does exactly that).
+std::wstring appFromUninstall()
+{
+    struct Root {
+        HKEY key;
+        const wchar_t* sub;
+    };
+    const Root roots[] = {
+        {HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"},
+        {HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"},
+        {HKEY_LOCAL_MACHINE, L"Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall"},
+    };
+    for (const Root& root : roots) {
+        HKEY key = nullptr;
+        if (::RegOpenKeyExW(root.key, root.sub, 0, KEY_READ, &key) != ERROR_SUCCESS)
+            continue;
+        for (DWORD index = 0;; ++index) {
+            wchar_t name[512] = {};
+            DWORD length = 512;
+            if (::RegEnumKeyExW(key, index, name, &length, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS)
+                break;
+            HKEY entry = nullptr;
+            if (::RegOpenKeyExW(key, name, 0, KEY_READ, &entry) != ERROR_SUCCESS)
+                continue;
+            auto value = [entry](const wchar_t* field) {
+                wchar_t buffer[1024] = {};
+                DWORD size = sizeof buffer;
+                if (::RegQueryValueExW(entry, field, nullptr, nullptr, reinterpret_cast<BYTE*>(buffer), &size)
+                    != ERROR_SUCCESS)
+                    return std::wstring();
+                return std::wstring(buffer);
+            };
+            const std::wstring display = value(L"DisplayName");
+            if (display.find(L"Dinox") != std::wstring::npos) {
+                const std::wstring exe = iconPath(value(L"DisplayIcon"));
+                ::RegCloseKey(entry);
+                if (!exe.empty() && isFile(exe)) {
+                    ::RegCloseKey(key);
+                    return exe;
+                }
+                continue;
+            }
+            ::RegCloseKey(entry);
+        }
+        ::RegCloseKey(key);
+    }
+    return {};
+}
+
+} // namespace
+
+std::wstring appExe(const Json& settings)
+{
+    const std::string configured = trim(settingText(settings, "appPath"));
+    if (!configured.empty()) {
+        const std::wstring path = winshun::wide(configured);
+        return isFile(path) ? path : std::wstring();
+    }
+
+    const std::wstring found = appFromUninstall();
+    if (!found.empty())
+        return found;
+
+    const std::wstring programFiles = envDir(L"ProgramFiles");
+    const std::wstring programFiles86 = envDir(L"ProgramFiles(x86)");
+    const std::wstring local = envDir(L"LOCALAPPDATA");
+    for (const std::wstring& dir : {programFiles + L"\\Dinox", programFiles86 + L"\\Dinox",
+                                    local + L"\\Programs\\Dinox", local + L"\\Dinox"}) {
+        const std::wstring candidate = findIn(dir, {L"Dinox.exe"});
+        if (!candidate.empty())
+            return candidate;
+    }
+    return {};
+}
+
+bool launchApp(const std::wstring& exe, const std::string& url, std::string& why)
+{
+    if (exe.empty() || !isFile(exe)) {
+        why = "找不到 Dinox.exe";
+        return false;
+    }
+    std::wstring command = quoteArg(exe) + L" " + quoteArg(winshun::wide(url));
+    std::vector<wchar_t> writable(command.begin(), command.end());
+    writable.push_back(L'\0');
+
+    STARTUPINFOW startup{};
+    startup.cb = sizeof startup;
+    PROCESS_INFORMATION process{};
+    // No handle inheritance: the child would otherwise keep Win顺's JSON-RPC
+    // pipes open after this plugin exits. Dinox forwards the URL to the
+    // instance already running and quits, so nothing is waited for.
+    if (!::CreateProcessW(exe.c_str(), writable.data(), nullptr, nullptr, FALSE,
+                          CREATE_UNICODE_ENVIRONMENT, nullptr, nullptr, &startup, &process)) {
+        why = "CreateProcess failed " + std::to_string(::GetLastError());
+        return false;
+    }
+    ::CloseHandle(process.hThread);
+    ::CloseHandle(process.hProcess);
+    return true;
+}
+
 } // namespace dx

@@ -6,7 +6,7 @@
     "zh": "Dinox 笔记搜索",
     "en": "Dinox search"
   },
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": {
     "zh": "输入 dinox + 关键词搜 Dinox 笔记，Enter 在 Dinox 里打开那一条",
     "en": "Search Dinox notes with dinox + words; Enter opens the note in Dinox"
@@ -60,6 +60,19 @@
       "hint": {
         "zh": "留空自动找；dino 是 Node 脚本，用它来跑（%APPDATA%\\npm、Program Files\\nodejs、PATH）",
         "en": "Empty auto-detects; dino is a Node script and is run with it"
+      }
+    },
+    {
+      "key": "appPath",
+      "type": "text",
+      "title": {
+        "zh": "Dinox.exe",
+        "en": "Dinox.exe"
+      },
+      "default": "",
+      "hint": {
+        "zh": "留空自动找卸载登记里的 DisplayIcon、Program Files\\Dinox；Enter 用它打开笔记",
+        "en": "Empty auto-detects the app from its uninstall entry and Program Files\\Dinox; Enter uses it to open a note"
       }
     },
     {

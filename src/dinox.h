@@ -118,4 +118,13 @@ std::string tempFolder();
 // dinox://, dinox-note://) on this machine.
 bool appRegistered();
 
+// Where Dinox.exe is: the appPath setting, else found from the uninstall entry
+// (DisplayIcon) and the usual folders. Empty: not installed / path is gone.
+std::wstring appExe(const winshun::Json& settings);
+
+// Starts Dinox.exe with the note URL as its argument — what a registered
+// dinoxapp:// handler would run, and what Dinox 6 does not always register.
+// The launcher process exits by itself; it is not waited for or inherited.
+bool launchApp(const std::wstring& exe, const std::string& url, std::string& why);
+
 } // namespace dx

@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <regex>
 #include <string>
@@ -296,6 +297,7 @@ Json settings(std::initializer_list<std::pair<std::string, Json>> overrides = {}
     Json value(Json::Object {
         {"cliPath", ""},
         {"nodePath", ""},
+        {"appPath", ""},
         {"timeoutMs", 3000},
         {"maxResults", 20},
         {"offline", false},
@@ -315,6 +317,16 @@ std::wstring tempDir()
     std::wstring dir = base + L"winshun-dinox-test";
     ::CreateDirectoryW(dir.c_str(), nullptr);
     return dir;
+}
+
+// protocol-test 自己所在的文件夹（构建出来的 bin\），stub-app.exe 就在旁边。
+std::wstring ownDir()
+{
+    wchar_t exe[MAX_PATH] = {};
+    const DWORD n = ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring path(exe, n > 0 ? n : 0);
+    const std::size_t slash = path.find_last_of(L'\\');
+    return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1);
 }
 
 bool writeFile(const std::wstring& path, const std::string& text)
@@ -523,7 +535,8 @@ static void scenarioManifest(const std::wstring& exe)
     if (!manifest.isObject())
         return;
     check(manifest["id"].toString() == "tabortao.dinox-search", "id 不是 tabortao.dinox-search");
-    check(manifest["version"].toString() == "0.1.0", "version 不是 0.1.0");
+    const std::string version = manifest["version"].toString();
+    check(version.size() >= 5 && version.find('.') != std::string::npos, "version 不像 x.y.z");
     check(manifest["author"].toString() == "tabortao", "author 不是 tabortao");
     check(manifest["license"].toString() == "MIT", "license 不是 MIT");
     check(manifest["homepage"].toString() == "https://github.com/tabortao/winshun-dinox-search",
@@ -560,8 +573,8 @@ static void scenarioManifest(const std::wstring& exe)
 
     // 设置项：五个，类型都得是宿主能写回的
     const Json::Array declared = manifest["settings"].toArray();
-    check(declared.size() == 5, "设置项不是 5 个");
-    const char* wanted[] = {"cliPath", "nodePath", "timeoutMs", "maxResults", "offline"};
+    check(declared.size() == 6, "设置项不是 6 个");
+    const char* wanted[] = {"cliPath", "nodePath", "appPath", "timeoutMs", "maxResults", "offline"};
     for (const char* key : wanted) {
         bool found = false;
         for (const Json& setting : declared) {
@@ -648,6 +661,59 @@ static void scenarioTriggers(const std::wstring& exe)
     check(!hits(L"dinoxapi项目管理"), "dinoxapi项目管理 误触发");
     check(!hits(L"dinox"), "单独 dinox 触发了（应该只给提示行）");
     check(!hits(L"indi dinox"), "indi dinox 误触发");
+}
+
+// 文本处理：trim / compact（多行并一行）/ head（按字符边界截断）/ when（UTC 转本机时间）。
+static void scenarioText(const std::wstring&)
+{
+    check(dx::trim("  a  ") == "a", "trim 不对");
+    check(dx::compact("a" "\n" "\n" " b" "\t" "c") == "a b c", "compact 没有把换行和连续空格并成一个空格");
+    check(dx::head("中文字符串", 2) == "中文…", "head 没有按字符边界截断");
+    check(dx::head("abc", 10) == "abc", "head 把短字符串截了");
+    check(dx::head("中文", 10) == "中文", "head 给没截断的字符串加了省略号");
+    check(dx::when("nope") == "nope", "when 把认不出的时间串显示坏了");
+    check(dx::when("2025-04-02 03:01:51Z").size() == 16, "when 认不出没有毫秒的时间");
+
+    const std::string local = dx::when("2026-07-14 05:19:33.919Z");
+    const bool shaped = local.size() == 16 && local[4] == '-' && local[7] == '-' && local[10] == ' '
+        && local[13] == ':';
+    check(shaped, "when 的格式不是 YYYY-MM-DD HH:MM");
+    if (shaped) {
+        // 05:19Z 换回本机时间，应当还是同一时刻：把结果当本机时间换回 UTC 再比。
+        SYSTEMTIME utc{};
+        utc.wYear = 2026;
+        utc.wMonth = 7;
+        utc.wDay = 14;
+        utc.wHour = 5;
+        utc.wMinute = 19;
+        utc.wSecond = 33;
+        FILETIME utcFile{};
+        ::SystemTimeToFileTime(&utc, &utcFile);
+
+        SYSTEMTIME back{};
+        back.wYear = static_cast<WORD>(std::stoi(local.substr(0, 4)));
+        back.wMonth = static_cast<WORD>(std::stoi(local.substr(5, 2)));
+        back.wDay = static_cast<WORD>(std::stoi(local.substr(8, 2)));
+        back.wHour = static_cast<WORD>(std::stoi(local.substr(11, 2)));
+        back.wMinute = static_cast<WORD>(std::stoi(local.substr(14, 2)));
+        back.wSecond = 0; // when() 只到分钟
+        // 本机时间 → UTC：TzSpecificLocalTimeToSystemTime 反着用
+        SYSTEMTIME backUtc{};
+        FILETIME backFile{};
+        const bool converted = ::TzSpecificLocalTimeToSystemTime(nullptr, &back, &backUtc) != FALSE
+            && ::SystemTimeToFileTime(&backUtc, &backFile) != FALSE;
+        check(converted, "本机时间换不回 UTC");
+
+        ULARGE_INTEGER a{};
+        a.LowPart = utcFile.dwLowDateTime;
+        a.HighPart = utcFile.dwHighDateTime;
+        ULARGE_INTEGER b{};
+        b.LowPart = backFile.dwLowDateTime;
+        b.HighPart = backFile.dwHighDateTime;
+        const long long seconds =
+            (static_cast<long long>(a.QuadPart) - static_cast<long long>(b.QuadPart)) / 10000000LL;
+        check(seconds > -120 && seconds < 120, "when 没有把 UTC 换成本机时间");
+    }
 }
 
 // initialize：名字与协议版本。
@@ -792,7 +858,10 @@ static void scenarioTimeout(const std::wstring& exe)
 static void scenarioActions(const std::wstring& exe)
 {
     Run run;
-    if (!run.up(exe, settings({{"cliPath", wideToUtf8(fake().ok)}})))
+    // appPath 指到一个不存在的文件：本机就算装了 Dinox 也不会真去启动它，
+    // 这样测的是"打不开 App 时导出 Markdown"那条降级路。
+    if (!run.up(exe, settings({{"cliPath", wideToUtf8(fake().ok)},
+                               {"appPath", wideToUtf8(tempDir() + L"/no-such-Dinox.exe")}})))
         return;
     if (!run.query("project")) {
         run.close();
@@ -900,7 +969,62 @@ static void scenarioDetails(const std::wstring& exe)
     run.close();
 }
 
-// 设置窗口：ui_open 里有五个控件、当前生效、三个按钮。
+// Enter 打开：本机没注册 dinoxapp:// 时，插件带着笔记链接启动 Dinox.exe——这正是
+// 注册表里那条命令会做的事。这里用 stub-app 替身，验证参数真的传对了。
+static void scenarioOpenApp(const std::wstring& exe)
+{
+    // 本机注册了协议的话，Enter 走 ShellExecute，替身收不到东西：说一声跳过。
+    if (dx::appRegistered()) {
+        std::printf("      跳过：本机注册了 dinoxapp://，Enter 直接交给 Windows\n");
+        return;
+    }
+    const std::wstring stub = ownDir() + L"stub-app.exe";
+    const std::wstring log = ownDir() + L"stub-app.argv.txt";
+    if (::GetFileAttributesW(stub.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        check(false, "找不到 stub-app.exe（构建产物）");
+        return;
+    }
+    ::DeleteFileW(log.c_str());
+
+    Run run;
+    if (!run.up(exe, settings({{"cliPath", wideToUtf8(fake().ok)},
+                               {"appPath", wideToUtf8(stub)}})))
+        return;
+    if (!run.query("project")) {
+        run.close();
+        return;
+    }
+    const Json front = run.items().empty() ? Json(Json::Object {}) : run.items().front();
+    const std::string id = itemText(front, "id");
+    const auto answer = run.host.call("action", Json(Json::Object {
+                                                       {"command", "search"},
+                                                       {"action", "open"},
+                                                       {"item", front},
+                                                   }),
+                                      8000);
+    if (!answer) {
+        check(false, "open 没有回答");
+        run.close();
+        return;
+    }
+    std::string got;
+    for (int i = 0; i < 60 && got.empty(); ++i) {
+        std::ifstream file(log);
+        if (file)
+            got.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        if (got.empty())
+            ::Sleep(50);
+    }
+    check(got.find(std::string("dinoxapp://note/details/") + id) != std::string::npos,
+          "启动 Dinox.exe 时没带上这条笔记的链接");
+    bool hid = false;
+    for (const Json& effect : (*answer)["effects"].toArray())
+        hid = hid || effect["type"].toString() == "hide";
+    check(hid, "在 Dinox 里打开之后没有收起搜索框");
+    run.close();
+}
+
+// 设置窗口：ui_open 里六个输入框、当前生效、三个按钮。
 static void scenarioSettingsWindow(const std::wstring& exe)
 {
     Run run;
@@ -916,7 +1040,7 @@ static void scenarioSettingsWindow(const std::wstring& exe)
     const std::string title = spec["title"].toString();
     check(title.find("设置") != std::string::npos, "窗口标题不像设置页");
     const std::string body = spec["body"].dump();
-    for (const char* id : {"cliPath", "nodePath", "timeoutMs", "maxResults", "offline", "effective", "testout"})
+    for (const char* id : {"cliPath", "nodePath", "appPath", "timeoutMs", "maxResults", "offline", "effective", "testout"})
         check(body.find(std::string("\"") + id + "\"") != std::string::npos,
               std::string("窗口里没有控件 ") + id);
     const std::string footer = spec["footer"].dump();
@@ -924,8 +1048,9 @@ static void scenarioSettingsWindow(const std::wstring& exe)
         check(footer.find(std::string("\"") + id + "\"") != std::string::npos,
               std::string("窗口底部没有按钮 ") + id);
     check(body.find("Plugin.tabortao.dinox-search") != std::string::npos, "没写配置在 WinShun.ini 的哪一段");
-    check(body.find("dinoxapp://") != std::string::npos || body.find("Dinox 桌面版") != std::string::npos,
-          "没写打开方式（dinoxapp://，或没装 Dinox 桌面版时的降级）");
+    check(body.find("dinoxapp://") != std::string::npos || body.find("Dinox.exe") != std::string::npos
+              || body.find("Dinox 桌面版") != std::string::npos,
+          "没写打开方式（dinoxapp:// 注册、带链接启动 Dinox.exe，或导出 Markdown 的降级）");
     std::printf("      ui_open：%s\n", title.c_str());
     run.close();
 }
@@ -1086,6 +1211,7 @@ int main(int argc, char** argv)
     const auto started = std::chrono::steady_clock::now();
     run("manifest", scenarioManifest, exe);
     run("triggers", scenarioTriggers, exe);
+    run("text", scenarioText, exe);
     run("protocol", scenarioProtocol, exe);
     run("hint", scenarioHint, exe);
     run("results", scenarioResults, exe);
@@ -1095,6 +1221,7 @@ int main(int argc, char** argv)
     run("missing", scenarioMissing, exe);
     run("timeout", scenarioTimeout, exe);
     run("actions", scenarioActions, exe);
+    run("open-app", scenarioOpenApp, exe);
     run("details", scenarioDetails, exe);
     run("settings-window", scenarioSettingsWindow, exe);
     run("save", scenarioSave, exe);

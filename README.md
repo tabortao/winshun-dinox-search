@@ -2,17 +2,17 @@
 
 在 Win顺 里输入 `dinox 项目管理`（或 `dinox项目管理`）就搜 Dinox 笔记，Enter 打开那一条。
 
-- **Enter** 打开笔记：装了 Dinox 桌面版就用它自己的链接 `dinoxapp://note/details/<ID>` 跳过去；没装就把这条笔记导出成本地 Markdown 用默认程序打开，并在底栏说一声。
+- **Enter** 打开笔记：`dinoxapp://` 已注册就交给 Windows；没注册则带着这个链接启动 `Dinox.exe`（Dinox 自己会把笔记开出来）；没装桌面版才导出 Markdown 用默认程序打开，并在底栏说一声。
 - **Ctrl+Enter** 复制正文；**Shift+Enter** 复制能粘回 Dinox 的笔记链接。
 - 空关键词、找不到 dino、超时、dino 报错、没有结果各有自己的提示，绝不编造结果。
-- 设置窗口能看当前生效的 dino / node 路径、打开方式、配置位置，能改超时与条数、测试连接、重置。
+- 设置窗口能看当前生效的 dino / node / Dinox.exe 路径、打开方式、配置位置，能改超时与条数、测试连接、重置。
 
 插件本身不联网、不写配置：搜索交给本机的 dino 命令行（`@dinoxx/dinox-cli`），设置存在 Win顺 的 `WinShun.ini`。
 
 ## 安装
 
 1. 装好 dino：`npm i -g @dinoxx/dinox-cli`，再 `dino auth login` 扫码登录（这一步只做一次）。
-2. Win顺 › 设置 › 插件 › 从压缩包安装，选 `tabortao.dinox-search-0.1.0.wsplugin`。
+2. Win顺 › 设置 › 插件 › 从压缩包安装，选 `tabortao.dinox-search-<版本>.wsplugin`。
 3. 在搜索框里打 `dinox 项目管理`。
 
 详细用法、每个设置的含意见 [docs/使用说明.md](docs/使用说明.md)；自己构建看 [docs/开发说明.md](docs/开发说明.md)；发布与打包看 [docs/发布说明.md](docs/发布说明.md)。

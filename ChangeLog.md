@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
+### Changed
+
+- Enter 打开多了一条路：`dinoxapp://` 协议没注册但装了 Dinox 桌面版时，带着笔记链接启动 `Dinox.exe`，开在那条笔记上。
+- 设置窗口新增「Dinox.exe」，留空自动从卸载登记的 `DisplayIcon` 与 `Program Files\Dinox` 找，也能手填。
+
+### Fixed
+
+- Dinox 6.0.112 不注册 `dinoxapp://`，之前 Enter 在这类安装上只会导出 Markdown；现在真机能直接在 Dinox 里打开笔记。
+
 ## [0.1.0] - 2026-12-13
 
 ### Added
